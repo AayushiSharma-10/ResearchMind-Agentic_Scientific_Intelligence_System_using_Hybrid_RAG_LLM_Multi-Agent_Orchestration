@@ -1,0 +1,32 @@
+[
+  {
+    "id": "q1",
+    "question": "Which paper studies cited but unused references and parametric provenance in retrieval-augmented generation?",
+    "relevant_arxiv_ids": ["2611.17161v1"],
+    "judgment_basis": "Title and abstract match the retrieval-augmented generation topic."
+  },
+  {
+    "id": "q2",
+    "question": "Which work investigates coordination and efficient multi-agent deep research?",
+    "relevant_arxiv_ids": ["2611.17041v1"],
+    "judgment_basis": "Title and abstract describe multi-agent deep research coordination."
+  },
+  {
+    "id": "q3",
+    "question": "What are the knowledge boundaries of foundation models for biologists in the age of agentic systems?",
+    "relevant_arxiv_ids": ["2611.17015v1"],
+    "judgment_basis": "Title directly addresses foundation-model knowledge boundaries and agentic systems for biology."
+  },
+  {
+    "id": "q4",
+    "question": "Which paper records reviews and references research on LLM architectures?",
+    "relevant_arxiv_ids": ["2611.17332v1"],
+    "judgment_basis": "Title directly describes recording, reviewing, and referencing LLM architecture research."
+  },
+  {
+    "id": "q5",
+    "question": "How can language models attribute context using sketching?",
+    "relevant_arxiv_ids": ["2611.17313v1"],
+    "judgment_basis": "Title directly identifies language-model context attribution through sketching."
+  }
+]

@@ -1,0 +1,119 @@
+{
+  "method": "BM25Okapi",
+  "k": 10,
+  "query_count": 5,
+  "chunk_count": 918,
+  "metrics": {
+    "recall@10": 1.0,
+    "mrr": 1.0,
+    "ndcg@10": 1.0,
+    "average_precision": 1.0
+  },
+  "per_query": [
+    {
+      "query_id": "q1",
+      "question": "Which paper studies cited but unused references and parametric provenance in retrieval-augmented generation?",
+      "relevant_count": 1,
+      "retrieved": [
+        "2611.17161v1",
+        "2611.17052v1",
+        "2611.17115v1",
+        "2611.17191v1",
+        "2611.17316v1",
+        "2611.17332v1",
+        "2611.17114v1",
+        "2611.17128v1",
+        "2611.17280v1",
+        "2611.17015v1"
+      ],
+      "recall@10": 1.0,
+      "mrr": 1.0,
+      "ndcg@10": 1.0,
+      "average_precision": 1.0
+    },
+    {
+      "query_id": "q2",
+      "question": "Which work investigates coordination and efficient multi-agent deep research?",
+      "relevant_count": 1,
+      "retrieved": [
+        "2611.17041v1",
+        "2611.17052v1",
+        "2611.17186v1",
+        "2611.17030v1",
+        "2611.17114v1",
+        "2611.17294v1",
+        "2611.17214v1",
+        "2611.17053v1",
+        "2611.17105v1",
+        "2611.16991v1"
+      ],
+      "recall@10": 1.0,
+      "mrr": 1.0,
+      "ndcg@10": 1.0,
+      "average_precision": 1.0
+    },
+    {
+      "query_id": "q3",
+      "question": "What are the knowledge boundaries of foundation models for biologists in the age of agentic systems?",
+      "relevant_count": 1,
+      "retrieved": [
+        "2611.17015v1",
+        "2611.16986v1",
+        "2611.16991v1",
+        "2611.17186v1",
+        "2611.17280v1",
+        "2611.17052v1",
+        "2611.17068v1",
+        "2611.17114v1",
+        "2611.17267v1",
+        "2611.17297v1"
+      ],
+      "recall@10": 1.0,
+      "mrr": 1.0,
+      "ndcg@10": 1.0,
+      "average_precision": 1.0
+    },
+    {
+      "query_id": "q4",
+      "question": "Which paper records reviews and references research on LLM architectures?",
+      "relevant_count": 1,
+      "retrieved": [
+        "2611.17332v1",
+        "2611.17114v1",
+        "2611.17052v1",
+        "2611.17186v1",
+        "2611.17053v1",
+        "2611.16986v1",
+        "2611.17267v1",
+        "2611.17167v1",
+        "2611.17070v1",
+        "2611.17035v1"
+      ],
+      "recall@10": 1.0,
+      "mrr": 1.0,
+      "ndcg@10": 1.0,
+      "average_precision": 1.0
+    },
+    {
+      "query_id": "q5",
+      "question": "How can language models attribute context using sketching?",
+      "relevant_count": 1,
+      "retrieved": [
+        "2611.17313v1",
+        "2611.17280v1",
+        "2611.17161v1",
+        "2611.17012v1",
+        "2611.17267v1",
+        "2611.17048v1",
+        "2611.17128v1",
+        "2611.17220v1",
+        "2611.17053v1",
+        "2611.16986v1"
+      ],
+      "recall@10": 1.0,
+      "mrr": 1.0,
+      "ndcg@10": 1.0,
+      "average_precision": 1.0
+    }
+  ]
+}
