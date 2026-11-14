@@ -1,9 +1,9 @@
 import argparse
 from pathlib import Path
 
-from researchmind.collect import collect
+from researchmind.ingestion.collect import collect
 from researchmind.evaluate import evaluate
-from researchmind.process import process
+from researchmind.ingestion.process import process
 
 
 def main() -> None:
