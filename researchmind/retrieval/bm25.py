@@ -8,11 +8,12 @@ import math
 import pickle
 import re
 from pathlib import Path
-from typing import Any, Iterable, TypedDict
+from typing import Any, Iterable
 
 from rank_bm25 import BM25Okapi
 
 from researchmind.io_utils import read_jsonl
+from researchmind.schemas import RetrievedChunkWithCitation, SearchResult
 
 LOGGER = logging.getLogger(__name__)
 
@@ -34,25 +35,6 @@ _STOPWORDS = frozenset(
     yourselves
     """.split()
 )
-
-
-class Chunk(TypedDict):
-    """Temporary local equivalent of the shared Chunk schema."""
-
-    chunk_id: str
-    paper_id: str
-    title: str | None
-    page: int | None
-    section: str | None
-    text: str
-
-
-class SearchResult(Chunk):
-    """Temporary local equivalent of the shared SearchResult schema."""
-
-    score: float
-    rank: int
-    source: str
 
 
 def tokenize(text: str) -> list[str]:
@@ -79,7 +61,7 @@ def _optional_page(value: Any) -> int | None:
 
 def _normalize_chunk(
     record: dict[str, Any], fallback_index: int, per_paper_counts: dict[str, int]
-) -> Chunk | None:
+) -> RetrievedChunkWithCitation | None:
     text = record.get("text")
     paper_value = record.get("paper_id", record.get("arxiv_id"))
     if not isinstance(text, str) or paper_value is None:
@@ -103,7 +85,7 @@ def _normalize_chunk(
     per_paper_counts[paper_id] = per_paper_counts.get(paper_id, 0) + 1
     title = record.get("title")
     section = record.get("section")
-    return {
+    chunk: RetrievedChunkWithCitation = {
         "chunk_id": chunk_id,
         "paper_id": paper_id,
         "title": title if isinstance(title, str) else None,
@@ -111,6 +93,37 @@ def _normalize_chunk(
         "section": section if isinstance(section, str) else None,
         "text": text,
     }
+    authors = record.get("authors")
+    if isinstance(authors, list) and all(isinstance(author, str) for author in authors):
+        chunk["authors"] = authors
+    categories = record.get("categories")
+    if isinstance(categories, list) and all(
+        isinstance(category, str) for category in categories
+    ):
+        chunk["categories"] = categories
+    published = record.get("published")
+    if isinstance(published, str):
+        chunk["published"] = published
+    abs_url = record.get("abs_url")
+    if isinstance(abs_url, str):
+        chunk["abs_url"] = abs_url
+    pdf_url = record.get("pdf_url")
+    if isinstance(pdf_url, str):
+        chunk["pdf_url"] = pdf_url
+    doi = record.get("doi")
+    if doi is None or isinstance(doi, str):
+        if "doi" in record:
+            chunk["doi"] = doi
+    raw_chunk_index = record.get("chunk_index")
+    if isinstance(raw_chunk_index, int) and not isinstance(raw_chunk_index, bool):
+        chunk["chunk_index"] = raw_chunk_index
+    page_start = _optional_page(record.get("page_start"))
+    if page_start is not None:
+        chunk["page_start"] = page_start
+    page_end = _optional_page(record.get("page_end"))
+    if page_end is not None:
+        chunk["page_end"] = page_end
+    return chunk
 
 
 def load_chunks(processed_dir: str | Path = DEFAULT_PROCESSED_DIR) -> list[Chunk]:
@@ -120,7 +133,7 @@ def load_chunks(processed_dir: str | Path = DEFAULT_PROCESSED_DIR) -> list[Chunk
         LOGGER.warning("Processed data directory does not exist: %s", directory)
         return []
 
-    chunks: list[Chunk] = []
+    chunks: list[RetrievedChunkWithCitation] = []
     per_paper_counts: dict[str, int] = {}
     for path in sorted(directory.glob("*.jsonl")):
         if path.name.casefold() == "papers.jsonl":
@@ -156,7 +169,7 @@ class BM25Retriever:
         self.k1 = k1
         self.b = b
         self.index_path = Path(index_path)
-        self.chunks: list[Chunk] = []
+        self.chunks: list[RetrievedChunkWithCitation] = []
         self._tokenized_corpus: list[list[str]] = []
         self._index: BM25Okapi | None = None
 

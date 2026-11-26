@@ -58,11 +58,20 @@ def process(root: Path = Path("data"), chunk_size: int = 900, overlap: int = 150
         paper = {**item, "text": text, "page_count": page_count}
         papers.append(paper)
         for index, content in enumerate(chunk_text(text, chunk_size, overlap)):
-            chunks.append({"chunk_id": f"{item['arxiv_id']}::chunk-{index:04d}",
-                           "arxiv_id": item["arxiv_id"], "title": item["title"],
-                           "authors": item["authors"], "published": item["published"],
-                           "categories": item["categories"], "chunk_index": index,
-                           "text": content})
+            chunk = {
+                "chunk_id": f"{item['arxiv_id']}::chunk-{index:04d}",
+                "arxiv_id": item["arxiv_id"],
+                "title": item["title"],
+                "authors": item["authors"],
+                "published": item["published"],
+                "categories": item["categories"],
+                "chunk_index": index,
+                "text": content,
+            }
+            for field in ("doi", "abs_url", "pdf_url"):
+                if field in item:
+                    chunk[field] = item[field]
+            chunks.append(chunk)
     out = root / "processed"
     write_jsonl(out / "papers.jsonl", papers)
     write_jsonl(out / "chunks.jsonl", chunks)

@@ -75,6 +75,53 @@ def test_exact_term_query_ranks_matching_chunk_first(chunks: list[dict[str, obje
     assert results[0]["source"] == "bm25"
 
 
+def test_search_results_preserve_citation_metadata() -> None:
+    chunk = {
+        "chunk_id": "arxiv-123::chunk-0000",
+        "arxiv_id": "arxiv-123",
+        "title": "A study of retrieval",
+        "authors": ["A. Author"],
+        "published": "2026-01-01",
+        "categories": ["cs.IR"],
+        "chunk_index": 0,
+        "doi": "10.1234/example",
+        "abs_url": "https://example.org/paper",
+        "pdf_url": "https://example.org/paper.pdf",
+        "text": "This paper studies retrieval methods.",
+    }
+
+    retriever = BM25Retriever()
+    retriever.build(
+        [
+            chunk,
+            {
+                "chunk_id": "arxiv-456::chunk-0000",
+                "arxiv_id": "arxiv-456",
+                "text": "Semantic embeddings support meaning-based search.",
+            },
+            {
+                "chunk_id": "arxiv-789::chunk-0000",
+                "arxiv_id": "arxiv-789",
+                "text": "Ranking algorithms order relevant documents.",
+            },
+        ]
+    )
+
+    result = retriever.search("retrieval", k=1)[0]
+
+    assert result["chunk_id"] == chunk["chunk_id"]
+    assert result["paper_id"] == chunk["arxiv_id"]
+    assert result["authors"] == chunk["authors"]
+    assert result["published"] == chunk["published"]
+    assert result["categories"] == chunk["categories"]
+    assert result["chunk_index"] == chunk["chunk_index"]
+    assert result["doi"] == chunk["doi"]
+    assert result["abs_url"] == chunk["abs_url"]
+    assert result["pdf_url"] == chunk["pdf_url"]
+    assert result["rank"] == 1
+    assert result["source"] == "bm25"
+
+
 def test_save_load_round_trip(
     chunks: list[dict[str, object]], tmp_path: Path
 ) -> None:
