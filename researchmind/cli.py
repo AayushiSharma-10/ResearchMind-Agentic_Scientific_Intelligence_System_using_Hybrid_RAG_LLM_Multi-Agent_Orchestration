@@ -2,7 +2,7 @@ import argparse
 from pathlib import Path
 
 from researchmind.ingestion.collect import collect
-from researchmind.evaluate import evaluate
+from researchmind.evaluation.retrieval_eval import evaluate
 from researchmind.ingestion.process import process
 
 
