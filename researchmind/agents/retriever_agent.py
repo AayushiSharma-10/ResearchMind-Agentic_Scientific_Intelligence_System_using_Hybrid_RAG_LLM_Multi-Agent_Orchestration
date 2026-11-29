@@ -11,14 +11,16 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
+from researchmind.config import (
+    CANDIDATES_K,
+    FINAL_K,
+    MAX_RETRIEVAL_ROUNDS,
+    MIN_EVIDENCE_PASSAGES,
+    MIN_EVIDENCE_SCORE,
+)
+
 LOGGER = logging.getLogger(__name__)
 
-# Defaults to move into Member 4's config.py when that shared module is ready.
-CANDIDATES_K = 20
-FINAL_K = 5
-MAX_RETRIEVAL_ROUNDS = 2
-MIN_EVIDENCE_PASSAGES = 2
-MIN_EVIDENCE_SCORE = 0.0
 _MIN_QUERY_LENGTH = 3
 
 
@@ -108,7 +110,7 @@ def _chunk_identity(passage: Mapping[str, Any]) -> str:
     if isinstance(chunk_id, str) and chunk_id.strip():
         return f"{arxiv_id}::{chunk_id}"
 
-    content = f"{arxiv_id}\0{passage['text']}".encode("utf-8")
+    content = f"{arxiv_id}\0{passage['text']}".encode()
     digest = hashlib.sha256(content).hexdigest()
     return f"{arxiv_id}::sha256:{digest}"
 
@@ -117,7 +119,7 @@ def _validate_result(
     result: Any, query: str
 ) -> dict[str, Any]:
     if not isinstance(result, Mapping):
-        raise ValueError("retriever result must be a mapping")
+        raise TypeError("retriever result must be a mapping")
     arxiv_id = result.get("arxiv_id")
     text = result.get("text")
     score = result.get("score")
@@ -126,9 +128,9 @@ def _validate_result(
     if not isinstance(arxiv_id, str) or not arxiv_id.strip():
         raise ValueError("retriever result is missing a non-empty arxiv_id")
     if not isinstance(text, str):
-        raise ValueError("retriever result is missing string text")
+        raise TypeError("retriever result text must be a string")
     if isinstance(score, bool) or not isinstance(score, (int, float)):
-        raise ValueError("retriever result is missing a numeric score")
+        raise TypeError("retriever result score must be numeric")
     if not math.isfinite(float(score)):
         raise ValueError("retriever result score must be finite")
     if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
@@ -299,11 +301,18 @@ def retriever_node(state: Mapping[str, Any]) -> dict[str, Any]:
     if not queries:
         errors.append("No retrieval query is available in the state")
     else:
-        try:
-            retriever = _get_retriever()
-        except RuntimeError as exc:
-            LOGGER.error("%s", exc)
-            errors.append(str(exc))
+        state_retriever = state.get("retriever")
+        if state_retriever is not None:
+            if callable(getattr(state_retriever, "retrieve", None)):
+                retriever = state_retriever
+            else:
+                errors.append("State retriever must implement retrieve(query, k)")
+        else:
+            try:
+                retriever = _get_retriever()
+            except RuntimeError as exc:
+                LOGGER.error("%s", exc)
+                errors.append(str(exc))
 
     existing_identities = {
         str(item.get("chunk_identity") or _chunk_identity(item))
@@ -365,7 +374,7 @@ def retriever_node(state: Mapping[str, Any]) -> dict[str, Any]:
     fresh_passages = sorted(
         fresh_by_identity.values(),
         key=lambda passage: -_score(passage),
-    )[:FINAL_K]
+    )[: _positive_int(state.get("top_k"), FINAL_K)]
     merge_started = time.perf_counter()
     passages, duplicate_count = _merge_passages(previous, fresh_passages)
     merge_seconds = time.perf_counter() - merge_started

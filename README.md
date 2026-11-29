@@ -127,6 +127,90 @@ Use Python 3.10 or newer. Install dependencies from the repository root:
 python -m pip install -e ".[dev]"
 ```
 
+For optional local GGUF inference, install `llama-cpp-python` using the
+platform-specific instructions for your hardware. On Windows CPU with Python
+3.12, use the prebuilt CPU wheel:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+```
+
+For Ubuntu WSL2 with Python 3.12, install the venv support if needed, then use
+a separate Linux environment so it does not conflict with a Windows `.venv`:
+
+```bash
+sudo apt update
+sudo apt install -y python3.12-venv
+python3 -m venv ~/.venvs/researchmind-llm-wsl
+~/.venvs/researchmind-llm-wsl/bin/python -m pip install --only-binary=:all: llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+```
+
+The initial model is Qwen3-1.7B Q4_K_M from
+[bartowski's GGUF repository](https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF).
+Set `RESEARCHMIND_GGUF_MODEL` to the path of the downloaded `.gguf` file.
+On managed Windows devices, a `WinError 4551` while loading `llama.dll` means
+application control blocked the native runtime; ask the device administrator
+to approve it rather than attempting to bypass that policy.
+Optional runtime settings are `RESEARCHMIND_LLM_N_CTX`,
+`RESEARCHMIND_LLM_N_THREADS`, `RESEARCHMIND_LLM_N_GPU_LAYERS`,
+`RESEARCHMIND_LLM_MAX_TOKENS`, `RESEARCHMIND_LLM_TEMPERATURE`,
+`RESEARCHMIND_LLM_TOP_P`, `RESEARCHMIND_LLM_TOP_K`, and
+`RESEARCHMIND_LLM_PRESENCE_PENALTY`.
+
+```powershell
+$env:RESEARCHMIND_GGUF_MODEL = "models\Qwen3-1.7B-Q4_K_M.gguf"
+$env:RESEARCHMIND_LLM_N_CTX = "2048"
+$env:RESEARCHMIND_LLM_N_GPU_LAYERS = "0"
+```
+
+In WSL, use the Linux path to the model, for example
+`/mnt/c/path/to/Qwen3-1.7B-Q4_K_M.gguf`, and export the same
+`RESEARCHMIND_*` settings in Bash.
+
+Shared service settings can be overridden with environment variables. Paths
+such as `RESEARCHMIND_DATA_DIR`, `RESEARCHMIND_INDEX_DIR`,
+`RESEARCHMIND_BM25_INDEX_PATH`, `RESEARCHMIND_FAISS_INDEX_PATH`,
+`RESEARCHMIND_EMBEDDING_CACHE_PATH`, and `RESEARCHMIND_UPLOAD_DIR` resolve
+relative to the project root when not absolute. Model, API, upload-limit, and
+retrieval settings use the corresponding `RESEARCHMIND_*` names, including
+`RESEARCHMIND_EMBEDDING_MODEL_NAME`, `RESEARCHMIND_RERANKER_MODEL_NAME`,
+`RESEARCHMIND_API_HOST`, `RESEARCHMIND_API_PORT`,
+`RESEARCHMIND_MAX_RETRIEVAL_ROUNDS`, and `RESEARCHMIND_MAX_SUB_QUERIES`.
+Invalid integer or non-finite numeric settings fail during configuration
+loading with the setting name in the error.
+
+The graph-compatible `SynthesisAgent` consumes the query and retrieved
+`passages`, then returns an `answer` and `synthesis_seconds`. It does not load
+the model when retrieval returns no passages; it returns an explicit
+no-evidence answer instead.
+
+Generation evaluation accepts a JSON list whose records contain `question`,
+`reference_answer`, and generated `answer`. Optional `reference_citations` and
+`available_citations` lists enable citation recall and citation precision:
+
+```bash
+python -m researchmind.evaluation.generation_eval data/evaluation/generation_examples.json --output data/evaluation/generation_report.json
+```
+
+The answer metrics are lexical token-overlap scores, not semantic or factual
+judgements. Citation metrics compare labels only and do not prove that a
+passage supports a claim. Citation metrics are `null` when the corresponding
+annotations are not supplied.
+
+The integrated benchmark runs the configured local pipeline for each example.
+Each record needs `question`, `reference_answer`, and `relevant_arxiv_ids`;
+optional `reference_citations` can be used to score citation-label recall:
+
+```bash
+python -m researchmind.evaluation.benchmark data/evaluation/benchmark_examples.json --output data/evaluation/benchmark_report.json
+```
+
+The benchmark requires a configured local GGUF model and at least one built
+corpus index. It reports retrieval precision/recall at `k` and the same lexical
+answer and citation-label metrics described above; these scores do not establish
+semantic factuality or prove claim support.
+
 The command-line ingestion pipeline supports:
 
 ```powershell

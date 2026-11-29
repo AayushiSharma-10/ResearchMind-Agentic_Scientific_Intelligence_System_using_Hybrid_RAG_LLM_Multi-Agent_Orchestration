@@ -9,13 +9,16 @@ import json
 import logging
 import os
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
+from researchmind.config import EMBEDDING_CACHE_PATH
+
 LOGGER = logging.getLogger(__name__)
-DEFAULT_CACHE_PATH = Path("data/indexes/embedding_cache.npz")
+DEFAULT_CACHE_PATH = EMBEDDING_CACHE_PATH
 _BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 

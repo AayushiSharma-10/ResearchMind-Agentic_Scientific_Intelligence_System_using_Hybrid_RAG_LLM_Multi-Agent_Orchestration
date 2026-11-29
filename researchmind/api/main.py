@@ -26,18 +26,13 @@ from researchmind.api.models import (
     UploadStatusResponse,
 )
 from researchmind.api.services import ApiServices, PipelineUnavailableError
+from researchmind.config import (
+    ALLOWED_CORS_ORIGINS,
+    MAX_TOTAL_UPLOAD_BYTES,
+    MAX_UPLOAD_FILES,
+)
 
 LOGGER = logging.getLogger(__name__)
-
-# Defaults pending Member 4's shared config.py.
-API_HOST = "127.0.0.1"
-API_PORT = 8000
-MAX_UPLOAD_FILES = 5
-MAX_TOTAL_UPLOAD_BYTES = 50 * 1024 * 1024
-ALLOWED_CORS_ORIGINS = (
-    "http://localhost:8501",
-    "http://127.0.0.1:8501",
-)
 
 
 def _number(value: Any) -> float:

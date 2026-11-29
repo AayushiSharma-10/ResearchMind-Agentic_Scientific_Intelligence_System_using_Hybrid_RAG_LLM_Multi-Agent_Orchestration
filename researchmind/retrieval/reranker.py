@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import importlib
 import logging
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 
@@ -43,10 +44,14 @@ class CrossEncoderReranker:
     def __init__(
         self,
         model_name: str | None = None,
-        batch_size: int = 8,
+        batch_size: int | None = None,
         model: Any | None = None,
         device: str | None = None,
     ) -> None:
+        if batch_size is None:
+            from researchmind.config import RERANKER_BATCH_SIZE
+
+            batch_size = RERANKER_BATCH_SIZE
         if batch_size <= 0:
             raise ValueError("batch_size must be greater than zero")
         self.model_name = model_name or (

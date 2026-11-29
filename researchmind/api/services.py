@@ -8,18 +8,21 @@ import importlib
 import logging
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from researchmind.config import (
+    BM25_INDEX_PATH,
+    FAISS_INDEX_PATH,
+    GGUF_MODEL_PATH,
+    MAX_UPLOAD_BYTES,
+    UPLOAD_DIR,
+)
 from researchmind.retrieval.bm25 import BM25Retriever
 from researchmind.retrieval.faiss_store import FaissRetriever
 
 LOGGER = logging.getLogger(__name__)
-
-# Defaults pending Member 4's shared config.py.
-BM25_INDEX_PATH = Path("data/indexes/bm25.pkl")
-FAISS_INDEX_PATH = Path("data/indexes/faiss_store.npz")
 
 
 class Pipeline(Protocol):
@@ -202,8 +205,8 @@ class ApiServices:
         pipeline: Pipeline | None = None,
         models_loaded: bool = False,
         initialize_runtime: bool = True,
-        upload_dir: Path = Path("data/uploads"),
-        max_upload_bytes: int = 25 * 1024 * 1024,
+        upload_dir: Path = UPLOAD_DIR,
+        max_upload_bytes: int = MAX_UPLOAD_BYTES,
         upload_processor: Callable[[Path], list[dict[str, Any]]] = process_uploaded_pdf,
         upload_indexer: Callable[[str, list[dict[str, Any]]], int] | None = None,
     ) -> None:
@@ -274,6 +277,11 @@ class ApiServices:
         LOGGER.info("Loaded LangGraph workflow")
 
     def _load_models(self) -> None:
+        if GGUF_MODEL_PATH is None or not GGUF_MODEL_PATH.is_file():
+            LOGGER.warning(
+                "Local GGUF model is not configured; skipping retrieval-model loading"
+            )
+            return
         try:
             from researchmind.retrieval.embeddings import Embedder
 
@@ -320,6 +328,9 @@ class ApiServices:
         pipeline_options = {
             **options,
             "upload_retriever": self.upload_indexes,
+            "bm25_retriever": self.bm25,
+            "dense_retriever": self.faiss,
+            "reranker": self.reranker,
         }
         return self.pipeline.run_pipeline(question, pipeline_options)
 

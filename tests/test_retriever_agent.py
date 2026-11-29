@@ -71,6 +71,25 @@ def test_single_query_falls_back_to_original_query() -> None:
     assert update["retrieval_stop"] is False
 
 
+def test_state_retriever_and_top_k_override_global_defaults() -> None:
+    fake = FakeRetriever(
+        {
+            "question": [
+                result("c1", "p1", "first passage", 0.9),
+                result("c2", "p2", "second passage", 0.8),
+            ]
+        }
+    )
+
+    update = retriever_node(
+        {"query": "question", "retriever": fake, "top_k": 1}
+    )
+
+    assert fake.calls == [("question", 20)]
+    assert len(update["passages"]) == 1
+    assert update["passages"][0]["arxiv_id"] == "p1"
+
+
 def test_multiple_subqueries_and_duplicate_queries_are_deduplicated() -> None:
     fake = FakeRetriever(
         {
