@@ -76,6 +76,85 @@ Evidence verification and citation generation
 Grounded research response
 ```
 
+## Repository Structure
+
+The package is organized by the four implementation parts and their assigned
+owners. Shared package configuration, schemas, and I/O helpers live at the
+package root.
+
+```text
+researchmind/
+|-- ingestion/       collection, PDF loading, cleaning, chunking, processing
+|-- retrieval/       BM25, embeddings, FAISS, RRF, reranking, hybrid search
+|-- llm/             model configuration, prompts, local model integration
+|-- agents/          planning, retrieval, synthesis, verification, workflow
+|-- api/             FastAPI backend and API schemas/services
+|-- ui/              Streamlit frontend
+|-- evaluation/      retrieval, generation, and benchmark evaluation
+data/                corpus, indexes, and evaluation fixtures
+models/              local model files (ignored by Git)
+tests/               ingestion, retrieval, agents, and API tests
+docs/                architecture and project documentation
+```
+
+### Ownership
+
+| Part | Folder/files | Owner |
+|---|---|---|
+| P1 | `ingestion/`: collect, PDF loader, cleaner, chunker, process | M1 |
+| P1 | `retrieval/bm25.py` | M2 |
+| P2 | `retrieval/`: embeddings, FAISS store, reranker, hybrid | M2 |
+| P2 | `retrieval/rrf.py` | M1 |
+| P2 | `llm/`: model, prompts, config | M3 |
+| P3 | `agents/planner_agent.py` | M1 |
+| P3 | `agents/retriever_agent.py` | M2 |
+| P3 | `agents/synthesis_agent.py` | M3 |
+| P3 | `agents/verifier_agent.py`, `agents/graph.py` | M4 |
+| P4 | `api/main.py` | M2 |
+| P4 | `ui/streamlit_app.py` | M3 |
+| P4 | `evaluation/retrieval_eval.py` | M1 |
+| P4 | `evaluation/generation_eval.py` | M3 |
+| P4 | `evaluation/benchmark.py` | M4 |
+| Shared | package `config.py`, `cli.py`, `__main__.py` | M4 |
+| Shared | package `schemas.py` | M3 |
+| Shared | package `io_utils.py` | M1 |
+
+## Setup and Current Pipeline
+
+Use Python 3.10 or newer. Install dependencies from the repository root:
+
+```powershell
+python -m pip install -e ".[dev]"
+```
+
+The command-line ingestion pipeline supports:
+
+```powershell
+python -m researchmind collect --limit 300
+python -m researchmind process
+python -m researchmind evaluate
+```
+
+The collector fetches papers in arXiv categories `cs.CL`, `cs.IR`, and `cs.AI`
+for the configured 2020–2026 date range. Collection is capped at 300 papers by
+default; `--metadata-only` skips PDF downloads. Processing and evaluation do
+not download papers.
+
+Pipeline data is written to:
+
+- `data/raw/metadata.jsonl` and `data/raw/pdf/`: collected metadata and PDFs.
+- `data/processed/papers.jsonl` and `data/processed/chunks.jsonl`: extracted
+  papers and overlapping text chunks.
+- `data/evaluation/queries.json` and `data/evaluation/results.json`: labeled
+  questions and BM25 evaluation output.
+
+The included relevance judgments are a small smoke-test fixture based on the
+pilot corpus, not a meaningful comparative retrieval benchmark. Expand and
+independently review them before reporting evaluation results.
+
+Run the API with `uvicorn researchmind.api.main:app --reload`; run the
+Streamlit frontend with `streamlit run researchmind/ui/streamlit_app.py`.
+
 ## Design Goals
 
 - **Evidence grounding:** Base generated responses on retrieved passages from scientific sources.
@@ -98,4 +177,8 @@ The architecture provides a foundation for future capabilities including:
 
 ## Project Status
 
-ResearchMind is currently an initial project concept and architecture proposal. Implementation details, supported models, data sources, deployment options, and usage instructions will be added as development progresses.
+ResearchMind includes ingestion, BM25 and hybrid retrieval components,
+evaluation helpers, a FastAPI backend, and a Streamlit client. Local model and
+agent workflow readiness depends on the configured models and installed
+runtime dependencies; consult the phase notes in `docs/` for implementation
+details and current limitations.

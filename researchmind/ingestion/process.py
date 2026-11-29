@@ -1,42 +1,13 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from pypdf import PdfReader
 
 from researchmind.io_utils import read_jsonl, write_jsonl
-
-
-def clean_text(text: str) -> str:
-    """Normalize PDF artifacts while retaining scientific punctuation and symbols."""
-    text = text.replace("\u00ad", "")
-    text = re.sub(r"(?<=\w)-\s*\n\s*(?=\w)", "", text)
-    text = text.replace("\r", "\n")
-    text = re.sub(r"(?m)^\s*\d+\s*$", " ", text)  # isolated page numbers
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return "\n".join(line.strip() for line in text.splitlines()).strip()
-
-
-def extract_pdf(path: Path) -> str:
-    document = PdfReader(path)
-    return clean_text("\n\n".join(page.extract_text() or "" for page in document.pages))
-
-
-def chunk_text(text: str, chunk_size: int = 900, overlap: int = 150) -> list[str]:
-    if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
-        raise ValueError("require chunk_size > overlap >= 0")
-    words = text.split()
-    chunks = []
-    step = chunk_size - overlap
-    for start in range(0, len(words), step):
-        chunk = " ".join(words[start:start + chunk_size])
-        if chunk:
-            chunks.append(chunk)
-        if start + chunk_size >= len(words):
-            break
-    return chunks
+from researchmind.ingestion.chunker import chunk_text
+from researchmind.ingestion.cleaner import clean_text
+from researchmind.ingestion.pdf_loader import extract_pdf
 
 
 def process(root: Path = Path("data"), chunk_size: int = 900, overlap: int = 150) -> tuple[int, int]:

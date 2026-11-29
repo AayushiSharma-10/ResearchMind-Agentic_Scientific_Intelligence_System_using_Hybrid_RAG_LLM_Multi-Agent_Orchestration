@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from researchmind.evaluation.retrieval_eval_p4_m1 import (
+from researchmind.evaluation.retrieval_eval import (
     evaluate_hybrid, evaluate_ranker, precision_at_k, recall_at_k,
 )
 from researchmind.retrieval.rrf import reciprocal_rank_fusion, validate_ranked_results

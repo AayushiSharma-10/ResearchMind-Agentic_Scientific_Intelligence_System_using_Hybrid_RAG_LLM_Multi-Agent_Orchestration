@@ -3,5 +3,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-data/raw/pdf/
 *.egg-info/
+
+data/raw/pdf/
+data/indexes/
+data/uploads/
+models/*.gguf
