@@ -317,6 +317,7 @@ with tab_query:
             else:
                 _STATUS_ICONS = {
                     "supported": "✅",
+                    "partially_supported": "🟡",
                     "contradicted": "❌",
                     "insufficient": "⚠️",
                 }
@@ -330,7 +331,8 @@ with tab_query:
                         f"{icon} {claim_text[:100]}{'…' if len(claim_text) > 100 else ''}",
                         expanded=False,
                     ):
-                        st.markdown(f"**Status:** `{status}`")
+                        display_status = status.replace("_", " ").title()
+                        st.markdown(f"**Status:** `{display_status}`")
                         if reason:
                             st.markdown(f"**Reason:** {reason}")
                         if ev_ids:

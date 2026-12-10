@@ -23,6 +23,7 @@ from researchmind.llm.prompts import estimate_tokens
 LOGGER = logging.getLogger(__name__)
 
 _CONTEXT_ERROR = re.compile(r"Requested tokens \((\d+)\) exceed context window of (\d+)")
+_THINKING_BLOCK = re.compile(r"<think>.*?(?:</think>|$)", re.DOTALL)
 _TRUNCATION_MARKER = "\n[Evidence truncated to fit the model context window.]\n"
 
 
@@ -207,7 +208,7 @@ class LocalLLM:
             raise ValueError("Local model returned an invalid chat response") from exc
         if not isinstance(content, str):
             raise TypeError("Local model response content must be a string")
-        result = content.strip()
+        result = _THINKING_BLOCK.sub("", content).strip()
         if not result:
             raise ValueError("Local model returned an empty response")
         return result

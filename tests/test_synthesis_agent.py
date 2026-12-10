@@ -110,6 +110,26 @@ def test_synthesis_returns_structured_citations_and_evidence_ids() -> None:
     assert result["warnings"] == []
 
 
+def test_synthesis_rejects_citation_ids_not_in_retrieved_evidence() -> None:
+    result = SynthesisAgent(FakeLLM("A claim without a source [9]."))(
+        {
+            "query": "What does the evidence show?",
+            "passages": [
+                {
+                    "arxiv_id": "paper-a",
+                    "chunk_id": "paper-a::chunk-0",
+                    "text": "The retrieved evidence.",
+                }
+            ],
+        }
+    )
+
+    assert result["generation_status"] == "error"
+    assert result["insufficient_evidence"] is True
+    assert "valid citations" in result["answer"]
+    assert "absent from retrieved evidence: [9]" in result["warnings"][0]
+
+
 def test_synthesis_detects_comparative_task_from_plan() -> None:
     llm = FakeLLM()
     SynthesisAgent(llm)(

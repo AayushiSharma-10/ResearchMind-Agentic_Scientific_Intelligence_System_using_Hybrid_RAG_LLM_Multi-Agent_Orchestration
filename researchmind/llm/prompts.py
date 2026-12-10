@@ -126,7 +126,8 @@ _TEMPLATE_MAP: dict[str, str] = {
 # that the verifier must check with a second model pass.
 CONCISENESS_INSTRUCTION = (
     "Keep the answer concise: at most five short bullet points, one claim per "
-    "bullet, with the citation label after each bullet. Do not restate the question."
+    "bullet, with the citation label after each bullet. Do not restate the question. "
+    "Return only the final answer, not internal reasoning. /no_think"
 )
 
 

@@ -165,6 +165,25 @@ def test_local_llm_generate_uses_config_and_returns_assistant_text(
     assert fake.calls[0]["messages"][0]["content"] == "Answer from evidence"
 
 
+def test_local_llm_removes_complete_and_unterminated_thinking_blocks(
+    tmp_path: Path,
+) -> None:
+    config = LocalLLMConfig(model_path=tmp_path / "not-loaded.gguf", n_ctx=1024)
+
+    complete = LocalLLM(
+        config=config,
+        model=FakeChatModel("<think>private reasoning</think>\nFinal answer [1]"),
+    )
+    unterminated = LocalLLM(
+        config=config,
+        model=FakeChatModel("<think>unfinished reasoning"),
+    )
+
+    assert complete.generate([{"role": "user", "content": "Question"}]) == "Final answer [1]"
+    with pytest.raises(ValueError, match="empty response"):
+        unterminated.generate([{"role": "user", "content": "Question"}])
+
+
 def test_local_llm_rejects_invalid_chat_response(tmp_path: Path) -> None:
     config = LocalLLMConfig(model_path=tmp_path / "not-loaded.gguf", n_ctx=1024)
     llm = LocalLLM(config=config, model=InvalidChatModel())

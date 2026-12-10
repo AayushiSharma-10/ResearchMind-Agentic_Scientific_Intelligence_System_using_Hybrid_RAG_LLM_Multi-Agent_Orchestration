@@ -18,17 +18,30 @@ LOGGER = logging.getLogger(__name__)
 _CITATION_PATTERN = re.compile(r"\[([^\[\]\r\n]+)\]")
 _CITATION_ONLY_PATTERN = re.compile(r"(?:\[[^\[\]\r\n]+\]\s*)+")
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+|\n+")
-_ALLOWED_STATUSES = {"supported", "contradicted", "insufficient"}
+_ALLOWED_STATUSES = {
+    "supported",
+    "partially_supported",
+    "contradicted",
+    "insufficient",
+}
+_VERIFIER_MAX_TOKENS = 512
 
 _SYSTEM_PROMPT = """\
 You are a conservative evidence verifier for scientific answers.
 Evaluate each supplied answer claim only against the supplied evidence passages.
 Do not treat the claim itself as evidence. Use only evidence citation labels that
-appear in the supplied passages. A claim is supported only when the evidence
-directly supports it; use contradicted only for direct contradiction; otherwise
-use insufficient. For unsupported or insufficient claims, provide a short
-follow-up search query. Return only a JSON object with a "results" array. Each
-result must contain claim_id, status, evidence_ids, reason, and follow_up_query.
+appear in the supplied passages. Use supported only when all material parts are
+directly supported. Use partially_supported when at least one material part is
+supported but another is unresolved. Use contradicted only for a direct conflict;
+use insufficient when no material part is supported. For partial or insufficient
+claims, name the supported and unresolved parts in the reason and target the
+follow-up search query at the unresolved part. Return only a JSON object with a "results" array. Each
+result must contain claim_id, status, evidence_ids, reason, follow_up_query,
+and contradiction_quote. For contradicted claims, contradiction_quote must be
+an exact quote from a cited passage that directly conflicts with the claim;
+otherwise use insufficient and an empty quote.
+Keep each reason to at most 18 words and use an empty follow_up_query for
+supported claims. Do not output internal reasoning. /no_think
 """
 
 
@@ -83,7 +96,10 @@ class VerifierAgent:
         messages = self._messages(question, claims, passages)
         if self._llm is None:
             self._llm = LocalLLM()
-        response = self._llm.generate(messages, temperature=0.0)
+        max_tokens = _VERIFIER_MAX_TOKENS
+        if isinstance(self._llm, LocalLLM):
+            max_tokens = min(max_tokens, self._llm.config.n_ctx - 1)
+        response = self._llm.generate(messages, max_tokens=max_tokens, temperature=0.0)
         if not isinstance(response, str):
             raise TypeError("verifier model must return a string")
         try:
@@ -92,7 +108,10 @@ class VerifierAgent:
             LOGGER.warning("Verifier model returned unusable JSON: %s", exc)
             payload = {}
         known_ids = self._known_citation_ids(passages)
-        verified, missing_queries = self._validate_results(claims, payload, known_ids)
+        passage_texts = self._citation_text_by_id(passages)
+        verified, missing_queries = self._validate_results(
+            claims, payload, known_ids, passage_texts
+        )
         return self._result(verified, missing_queries, started)
 
     @staticmethod
@@ -123,13 +142,27 @@ class VerifierAgent:
         for index, passage in enumerate(passages, start=1):
             if not isinstance(passage, Mapping):
                 raise TypeError(f"passage {index} must be a mapping")
-            value = passage.get("citation_id")
-            if isinstance(value, str) and value.strip():
-                citation_ids.add(value.strip())
-                continue
-            number = passage.get("citation_number")
-            citation_ids.add(f"[{number}]" if isinstance(number, int) else f"[{index}]")
+            citation_ids.add(VerifierAgent._passage_citation_id(passage, index))
         return citation_ids
+
+    @staticmethod
+    def _passage_citation_id(passage: Mapping[str, Any], index: int) -> str:
+        value = passage.get("citation_id")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        number = passage.get("citation_number")
+        return f"[{number}]" if isinstance(number, int) else f"[{index}]"
+
+    @staticmethod
+    def _citation_text_by_id(passages: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+        texts: dict[str, str] = {}
+        for index, passage in enumerate(passages, start=1):
+            if not isinstance(passage, Mapping):
+                raise TypeError(f"passage {index} must be a mapping")
+            text = passage.get("text")
+            if isinstance(text, str):
+                texts[VerifierAgent._passage_citation_id(passage, index)] = text
+        return texts
 
     @staticmethod
     def _messages(
@@ -155,7 +188,8 @@ class VerifierAgent:
             f"Retrieved evidence:\n{format_evidence_context(passages)}\n\n"
             "Return one result per claim using this exact JSON shape:\n"
             '{"results":[{"claim_id":"C1","status":"supported",'
-            '"evidence_ids":["[1]"],"reason":"...","follow_up_query":""}]}'
+            '"evidence_ids":["[1]"],"reason":"Brief support.",'
+            '"follow_up_query":"","contradiction_quote":""}]}'
         )
         return [
             {"role": "system", "content": _SYSTEM_PROMPT},
@@ -182,6 +216,7 @@ class VerifierAgent:
         claims: Sequence[str],
         payload: Mapping[str, Any],
         known_ids: set[str],
+        passage_texts: Mapping[str, str],
     ) -> tuple[list[dict[str, Any]], list[str]]:
         # Small local models often return fewer (or malformed) results than
         # there are claims.  Be conservative: mark anything unusable as
@@ -239,6 +274,12 @@ class VerifierAgent:
 
             evidence_ids = sorted({item.strip() for item in raw_evidence_ids})
             unknown_ids = set(evidence_ids) - known_ids
+            answer_citations = {
+                f"[{citation.strip()}]"
+                for citation in _CITATION_PATTERN.findall(claim)
+                if citation.strip()
+            }
+            unknown_answer_citations = answer_citations - known_ids
             if unknown_ids:
                 LOGGER.warning(
                     "Verifier named unknown evidence IDs for claim %s: %s",
@@ -248,7 +289,25 @@ class VerifierAgent:
                 evidence_ids = sorted(set(evidence_ids) & known_ids)
                 status = "insufficient"
                 reason = "Verifier cited unavailable evidence; support is unconfirmed."
-            if status == "supported" and not evidence_ids:
+            elif unknown_answer_citations:
+                LOGGER.warning(
+                    "Answer claim %s cites unavailable evidence IDs: %s",
+                    index,
+                    sorted(unknown_answer_citations),
+                )
+                status = "insufficient"
+                reason = "Answer cited unavailable evidence; support is unconfirmed."
+            elif status == "contradicted":
+                quote = result.get("contradiction_quote")
+                cited_texts = [passage_texts.get(item, "") for item in evidence_ids]
+                if (
+                    not isinstance(quote, str)
+                    or not quote.strip()
+                    or not any(quote.strip() in text for text in cited_texts)
+                ):
+                    status = "insufficient"
+                    reason = "Verifier did not provide a matching direct-contradiction quote."
+            if status in {"supported", "partially_supported"} and not evidence_ids:
                 status = "insufficient"
                 reason = "Verifier found no available citation supporting this claim."
 

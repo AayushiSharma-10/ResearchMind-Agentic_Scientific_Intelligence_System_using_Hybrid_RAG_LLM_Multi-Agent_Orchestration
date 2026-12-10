@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
@@ -34,6 +35,7 @@ from researchmind.schemas import build_citation_map, make_citation_id
 LOGGER = logging.getLogger(__name__)
 
 _NO_EVIDENCE_ANSWER = "No retrieved evidence passages were available to support an answer."
+_INLINE_CITATION_PATTERN = re.compile(r"\[\d+\]")
 
 # Token budget for context window (conservative, in estimated tokens).
 # Leaves room for max_tokens output and system/user scaffolding.
@@ -296,6 +298,29 @@ class SynthesisAgent:
 
         # --- Build citation map ---
         citation_map = build_citation_map(trimmed)
+        unknown_citations = sorted(
+            set(_INLINE_CITATION_PATTERN.findall(answer)) - set(citation_map)
+        )
+        if unknown_citations:
+            LOGGER.warning(
+                "Synthesis returned citation IDs absent from retrieved evidence: %s",
+                unknown_citations,
+            )
+            warning = "Model returned citation IDs absent from retrieved evidence: " + ", ".join(
+                unknown_citations
+            )
+            return {
+                "answer": (
+                    "I could not produce an answer with valid citations. "
+                    "Please retry or broaden the question."
+                ),
+                "citations": {},
+                "evidence_ids": [],
+                "insufficient_evidence": True,
+                "warnings": all_warnings + [warning],
+                "generation_status": "error",
+                "synthesis_seconds": time.perf_counter() - started,
+            }
         evidence_ids = [str(p.get("chunk_id", "")) for p in trimmed if p.get("chunk_id")]
 
         return {

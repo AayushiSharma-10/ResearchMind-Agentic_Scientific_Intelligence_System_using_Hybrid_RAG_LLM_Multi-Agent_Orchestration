@@ -185,7 +185,14 @@ loading with the setting name in the error.
 The graph-compatible `SynthesisAgent` consumes the query and retrieved
 `passages`, then returns an `answer` and `synthesis_seconds`. It does not load
 the model when retrieval returns no passages; it returns an explicit
-no-evidence answer instead.
+no-evidence answer instead. Generated numeric citation labels are checked
+against retrieved evidence before the answer is accepted. Claim verification
+also rejects answer citations that do not refer to retrieved passages.
+Claim verification distinguishes supported, partially supported, contradicted,
+and insufficient claims. Partial results identify the unresolved part and can
+trigger a follow-up search. Contradiction verdicts require an exact quote found
+in the cited passage; without one, the claim remains insufficient rather than
+being marked false.
 
 Generation evaluation accepts a JSON list whose records contain `question`,
 `reference_answer`, and generated `answer`. Optional `reference_citations` and
@@ -218,6 +225,7 @@ The command-line ingestion pipeline supports:
 ```powershell
 python -m researchmind collect --limit 300
 python -m researchmind process
+python -m researchmind index
 python -m researchmind evaluate
 ```
 
@@ -225,6 +233,12 @@ The collector fetches papers in arXiv categories `cs.CL`, `cs.IR`, and `cs.AI`
 for the configured 2020–2026 date range. Collection is capped at 300 papers by
 default; `--metadata-only` skips PDF downloads. Processing and evaluation do
 not download papers.
+
+Run `index` after `process` to build the persistent BM25 and FAISS indexes from
+`data/processed/chunks.jsonl`. The API loads these indexes on startup; check
+`/health` and confirm both corpus index counts are non-zero before querying the
+prepared dataset. Uploaded PDFs are indexed separately and are supplemental to
+the persistent corpus.
 
 Pipeline data is written to:
 
@@ -245,11 +259,17 @@ On Windows, the helper scripts start the same components and keep the backend
 running after the terminal closes:
 
 ```powershell
+.\scripts\run-project.cmd             # start/reuse the API and UI, then open the UI
+.\scripts\stop-project.cmd            # stop both the API and UI
 .\scripts\start-backend.ps1            # detached uvicorn + /health check
 .\scripts\start-frontend.ps1           # streamlit in the foreground
 .\scripts\start-backend.ps1 -Restart   # replace an existing backend
 .\scripts\stop-backend.ps1             # stop the whole uvicorn process tree
 ```
+
+The combined launcher uses the local Qwen3 GGUF model by default. To use
+dependencies installed outside `.venv`, set `RESEARCHMIND_EXTRA_PYTHONPATH`
+before launching; it also detects `C:\rm-deps` when that folder exists.
 
 Do not use `--reload` for long-running local model sessions: it leaves an
 orphaned child holding port 8000 after Ctrl+C, which later starts fail with
