@@ -255,10 +255,26 @@ independently review them before reporting evaluation results.
 Run the API with `uvicorn researchmind.api.main:app --reload`; run the
 Streamlit frontend with `streamlit run researchmind/ui/streamlit_app.py`.
 
-On Windows, the helper scripts start the same components and keep the backend
-running after the terminal closes:
+On a new Windows system, install Python 3.12, clone the repository, and run
+the setup helper from the repository root. It creates `.venv`, installs the
+project dependencies and CPU `llama-cpp-python` wheel, saves the selected
+GGUF model path locally, and builds the persistent corpus indexes if needed.
+Pass `-ModelPath` when the GGUF file is not the default model in `models\`:
 
 ```powershell
+.\scripts\setup-project.cmd -ModelPath "D:\models\Qwen3-7B-Q4_K_M.gguf"
+```
+
+The script does not download the GGUF model; obtain a compatible model file
+separately. Indexing or first application startup may download the embedding
+and reranker models. If `data\processed\chunks.jsonl` is missing, collect and
+process a corpus first using `python -m researchmind collect` and
+`python -m researchmind process`.
+
+On Windows, the helper scripts start and stop the project:
+
+```powershell
+.\scripts\setup-project.cmd              # one-time environment and model setup
 .\scripts\run-project.cmd             # start/reuse the API and UI, then open the UI
 .\scripts\stop-project.cmd            # stop both the API and UI
 .\scripts\start-backend.ps1            # detached uvicorn + /health check

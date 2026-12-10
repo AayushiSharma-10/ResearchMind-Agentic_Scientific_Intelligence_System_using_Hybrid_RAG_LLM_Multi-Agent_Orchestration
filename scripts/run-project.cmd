@@ -12,15 +12,20 @@ if errorlevel 1 (
 set "PYTHON=%PROJECT_ROOT%\.venv\Scripts\python.exe"
 if not exist "%PYTHON%" (
     echo ERROR: Project Python environment not found: %PYTHON%
-    echo Create it with: py -3.12 -m venv .venv
+    echo Run .\scripts\setup-project.cmd first.
     exit /b 1
 )
 
 if not defined RESEARCHMIND_GGUF_MODEL (
-    set "RESEARCHMIND_GGUF_MODEL=%PROJECT_ROOT%\models\Qwen3-1.7B-Q4_K_M.gguf"
+    if exist "%PROJECT_ROOT%\.researchmind-model-path" (
+        set /p "RESEARCHMIND_GGUF_MODEL="<"%PROJECT_ROOT%\.researchmind-model-path"
+    ) else (
+        set "RESEARCHMIND_GGUF_MODEL=%PROJECT_ROOT%\models\Qwen3-1.7B-Q4_K_M.gguf"
+    )
 )
 if not exist "%RESEARCHMIND_GGUF_MODEL%" (
     echo ERROR: GGUF model not found: %RESEARCHMIND_GGUF_MODEL%
+    echo Run .\scripts\setup-project.cmd -ModelPath "C:\path\to\model.gguf".
     exit /b 1
 )
 

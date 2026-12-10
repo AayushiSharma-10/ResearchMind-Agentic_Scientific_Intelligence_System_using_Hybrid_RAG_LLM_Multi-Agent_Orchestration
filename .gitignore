@@ -9,6 +9,7 @@ data/raw/pdf/
 data/indexes/
 data/uploads/
 models/*.gguf
+.researchmind-model-path
 logs/
 
 oplaod.rar
