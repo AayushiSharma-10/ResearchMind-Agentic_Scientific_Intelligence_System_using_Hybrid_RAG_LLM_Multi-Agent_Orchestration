@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-import pytest
-
 from researchmind.agents.verifier_agent import VerifierAgent
 
 
@@ -90,14 +88,33 @@ def test_verifier_without_passages_requests_original_question() -> None:
     assert llm.messages is None
 
 
-def test_verifier_rejects_malformed_model_output() -> None:
-    agent = VerifierAgent(FakeLLM("not JSON"))
+def test_verifier_degrades_gracefully_when_model_output_is_not_json() -> None:
+    result = VerifierAgent(FakeLLM("not JSON"))(
+        {
+            "query": "Question",
+            "answer": "Claim.",
+            "passages": [{"citation_id": "[1]", "text": "Evidence."}],
+        }
+    )
 
-    with pytest.raises(ValueError, match="valid JSON"):
-        agent(
-            {
-                "query": "Question",
-                "answer": "Claim.",
-                "passages": [{"citation_id": "[1]", "text": "Evidence."}],
-            }
-        )
+    assert result["claim_verification"][0]["status"] == "insufficient"
+    assert result["claim_verification"][0]["evidence_ids"] == []
+    assert result["missing_evidence_queries"] == ["Claim."]
+
+
+def test_verifier_marks_unmatched_claims_insufficient() -> None:
+    llm = FakeLLM(
+        '{"results":[{"claim_id":"C1","status":"supported",'
+        '"evidence_ids":["[1]"],"reason":"Directly stated."}]}'
+    )
+    result = VerifierAgent(llm)(
+        {
+            "query": "Question",
+            "answer": "First claim. [1] Second claim has no result.",
+            "passages": [{"citation_id": "[1]", "text": "Evidence."}],
+        }
+    )
+
+    assert len(result["claim_verification"]) == 2
+    assert result["claim_verification"][0]["status"] == "supported"
+    assert result["claim_verification"][1]["status"] == "insufficient"

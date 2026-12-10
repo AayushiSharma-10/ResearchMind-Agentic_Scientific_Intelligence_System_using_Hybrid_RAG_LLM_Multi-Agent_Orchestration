@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from researchmind.api.models import (
@@ -28,11 +31,52 @@ from researchmind.api.models import (
 from researchmind.api.services import ApiServices, PipelineUnavailableError
 from researchmind.config import (
     ALLOWED_CORS_ORIGINS,
+    GGUF_MODEL_PATH,
     MAX_TOTAL_UPLOAD_BYTES,
     MAX_UPLOAD_FILES,
 )
+from researchmind.llm.model import LocalLLM
+from researchmind.llm.prompts import estimate_tokens
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _openai_model_id() -> str:
+    """Stable model identifier for OpenAI-compatible clients."""
+    if GGUF_MODEL_PATH is not None:
+        return GGUF_MODEL_PATH.stem
+    return "researchmind-local"
+
+
+@lru_cache(maxsize=1)
+def _shared_llm() -> LocalLLM:
+    """Reuse one LocalLLM instance for OpenAI-compatible requests."""
+    return LocalLLM()
+
+
+def _openai_error(status_code: int, message: str, code: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "message": message,
+                "type": "invalid_request_error" if status_code < 500 else "server_error",
+                "code": code,
+            }
+        },
+    )
+
+
+def _query_lock_wait_seconds() -> float:
+    """Seconds a new query may wait for the single local-model slot."""
+    raw_value = os.environ.get("RESEARCHMIND_QUERY_LOCK_WAIT_SECONDS", "30")
+    try:
+        value = float(raw_value)
+    except (TypeError, ValueError):
+        return 30.0
+    if not math.isfinite(value) or value < 0:
+        return 30.0
+    return value
 
 
 def _number(value: Any) -> float:
@@ -44,25 +88,25 @@ def _number(value: Any) -> float:
 
 def _query_response(payload: Any, elapsed: float) -> QueryResponse:
     if not isinstance(payload, dict):
-        raise ValueError("Pipeline must return a mapping")
+        raise TypeError("Pipeline must return a mapping")
     answer = payload.get("answer", payload.get("final_answer"))
     if not isinstance(answer, str):
-        raise ValueError("Pipeline response is missing a string answer")
+        raise TypeError("Pipeline response is missing a string answer")
 
     raw_evidence = payload.get("evidence", payload.get("passages", []))
     if not isinstance(raw_evidence, list):
-        raise ValueError("Pipeline evidence must be a list")
+        raise TypeError("Pipeline evidence must be a list")
     evidence: list[EvidenceResponse] = []
     for index, item in enumerate(raw_evidence, start=1):
         if not isinstance(item, dict):
-            raise ValueError("Pipeline evidence entries must be mappings")
+            raise TypeError("Pipeline evidence entries must be mappings")
         arxiv_id = item.get("arxiv_id")
         text = item.get("text")
         score = item.get("score")
         if not isinstance(arxiv_id, str) or not isinstance(text, str):
-            raise ValueError("Evidence must include arxiv_id and text")
+            raise TypeError("Evidence must include arxiv_id and text")
         if isinstance(score, bool) or not isinstance(score, (int, float)):
-            raise ValueError("Evidence must include a numeric score")
+            raise TypeError("Evidence must include a numeric score")
         if not math.isfinite(float(score)):
             raise ValueError("Evidence score must be finite")
         page = item.get("page", item.get("page_start"))
@@ -78,9 +122,7 @@ def _query_response(payload: Any, elapsed: float) -> QueryResponse:
             )
         )
 
-    raw_verification = payload.get(
-        "claim_verification", payload.get("verification_status")
-    )
+    raw_verification = payload.get("claim_verification", payload.get("verification_status"))
     if raw_verification is not None and not isinstance(raw_verification, list):
         raise ValueError("claim_verification must be a list or null")
     verification = (
@@ -93,7 +135,7 @@ def _query_response(payload: Any, elapsed: float) -> QueryResponse:
 
     raw_timings = payload.get("timings", {})
     if not isinstance(raw_timings, dict):
-        raise ValueError("Pipeline timings must be a mapping")
+        raise TypeError("Pipeline timings must be a mapping")
     timings = StageTimings(
         planning=_number(raw_timings.get("planning")),
         retrieval=_number(raw_timings.get("retrieval")),
@@ -140,8 +182,21 @@ def _run_upload_job(
         services.update_job(job_id, status="failed", error=message)
 
 
+def _configure_logging() -> None:
+    """Make application logs visible next to uvicorn's access logs."""
+    raw_level = os.environ.get("RESEARCHMIND_LOG_LEVEL", "INFO").strip().upper()
+    level = getattr(logging, raw_level, logging.INFO)
+    if not isinstance(level, int):
+        level = logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+
+
 def create_app(services: ApiServices | None = None) -> FastAPI:
     """Create an app, optionally injecting model-free services for tests."""
+    _configure_logging()
     runtime = services or ApiServices()
 
     @asynccontextmanager
@@ -175,14 +230,110 @@ def create_app(services: ApiServices | None = None) -> FastAPI:
             reranker_device=getattr(current.reranker, "device", None),
         )
 
+    @application.get("/v1/models")
+    async def list_models() -> dict[str, Any]:
+        """Minimal OpenAI-compatible model listing for local tooling."""
+        return {
+            "object": "list",
+            "data": [
+                {
+                    "id": _openai_model_id(),
+                    "object": "model",
+                    "created": 0,
+                    "owned_by": "researchmind",
+                }
+            ],
+        }
+
+    @application.post("/v1/chat/completions")
+    async def chat_completions(payload: dict[str, Any]) -> Any:
+        """OpenAI-compatible chat endpoint backed by the local GGUF model."""
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages:
+            return _openai_error(400, "messages must be a non-empty list", "invalid_messages")
+        for index, message in enumerate(messages, start=1):
+            if not isinstance(message, dict):
+                return _openai_error(400, f"message {index} must be an object", "invalid_messages")
+            if not isinstance(message.get("role"), str) or not isinstance(
+                message.get("content"), str
+            ):
+                return _openai_error(
+                    400,
+                    f"message {index} must contain string role and content",
+                    "invalid_messages",
+                )
+
+        max_tokens = payload.get("max_tokens")
+        if max_tokens is not None and (
+            isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens <= 0
+        ):
+            return _openai_error(400, "max_tokens must be a positive integer", "invalid_max_tokens")
+        temperature = payload.get("temperature")
+        if temperature is not None and (
+            isinstance(temperature, bool) or not isinstance(temperature, (int, float))
+        ):
+            return _openai_error(400, "temperature must be a number", "invalid_temperature")
+
+        try:
+            llm = _shared_llm()
+        except Exception as exc:  # noqa: BLE001 - surface model config errors as 503
+            LOGGER.warning("OpenAI-compatible endpoint unavailable: %s", exc)
+            return _openai_error(503, f"Local model is unavailable: {exc}", "model_unavailable")
+
+        try:
+            answer = await run_in_threadpool(
+                llm.generate,
+                messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+        except Exception as exc:
+            LOGGER.exception("OpenAI-compatible generation failed")
+            return _openai_error(500, f"Local model generation failed: {exc}", "generation_error")
+
+        prompt_tokens = sum(
+            estimate_tokens(str(message.get("content", ""))) for message in messages
+        )
+        completion_tokens = estimate_tokens(answer)
+        return {
+            "id": f"chatcmpl-{uuid.uuid4().hex}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": _openai_model_id(),
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": answer},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+            },
+        }
+
     @application.post("/query", response_model=QueryResponse)
     async def query(request: QueryRequest) -> QueryResponse:
         current: ApiServices = application.state.services
-        if not current.query_lock.acquire(blocking=False):
+        # One local model can serve one query at a time.  Wait briefly for an
+        # in-flight query instead of failing instantly, so a double click or a
+        # Streamlit refresh does not surface as a spurious 503.
+        wait_seconds = _query_lock_wait_seconds()
+        if wait_seconds > 0:
+            acquired = await run_in_threadpool(current.query_lock.acquire, True, wait_seconds)
+        else:
+            acquired = current.query_lock.acquire(blocking=False)
+        if not acquired:
             raise HTTPException(
                 status_code=503,
-                detail="Query service is busy; retry shortly.",
+                detail=(
+                    "Another query is still running on the local model; "
+                    "wait for it to finish and retry."
+                ),
             )
+        LOGGER.info("Query started: %s", request.question[:120])
 
         started = time.perf_counter()
         try:
@@ -231,7 +382,7 @@ def create_app(services: ApiServices | None = None) -> FastAPI:
     )
     async def upload(
         background_tasks: BackgroundTasks,
-        files: list[UploadFile] = File(...),
+        files: list[UploadFile] = File(...),  # noqa: B008 - FastAPI dependency pattern
     ) -> UploadAcceptedResponse:
         current: ApiServices = application.state.services
         if not files:

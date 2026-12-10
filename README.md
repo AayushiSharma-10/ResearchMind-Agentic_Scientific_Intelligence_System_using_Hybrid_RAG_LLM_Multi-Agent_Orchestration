@@ -146,9 +146,10 @@ python3 -m venv ~/.venvs/researchmind-llm-wsl
 ~/.venvs/researchmind-llm-wsl/bin/python -m pip install --only-binary=:all: llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 ```
 
-The initial model is Qwen3-1.7B Q4_K_M from
-[bartowski's GGUF repository](https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF).
-Set `RESEARCHMIND_GGUF_MODEL` to the path of the downloaded `.gguf` file.
+The local model is a GGUF file loaded in-process by `llama-cpp-python`. This
+repository is tested with `models\qwen2.5-3b-instruct.gguf` (~1.8 GB); a
+1.5B-1.7B model roughly halves CPU query time at some cost in answer quality.
+Set `RESEARCHMIND_GGUF_MODEL` to the path of the `.gguf` file you downloaded.
 On managed Windows devices, a `WinError 4551` while loading `llama.dll` means
 application control blocked the native runtime; ask the device administrator
 to approve it rather than attempting to bypass that policy.
@@ -159,13 +160,14 @@ Optional runtime settings are `RESEARCHMIND_LLM_N_CTX`,
 `RESEARCHMIND_LLM_PRESENCE_PENALTY`.
 
 ```powershell
-$env:RESEARCHMIND_GGUF_MODEL = "models\Qwen3-1.7B-Q4_K_M.gguf"
-$env:RESEARCHMIND_LLM_N_CTX = "2048"
+$env:RESEARCHMIND_GGUF_MODEL = "models\qwen2.5-3b-instruct.gguf"
+$env:RESEARCHMIND_LLM_N_CTX = "4096"
+$env:RESEARCHMIND_LLM_MAX_TOKENS = "512"
 $env:RESEARCHMIND_LLM_N_GPU_LAYERS = "0"
 ```
 
 In WSL, use the Linux path to the model, for example
-`/mnt/c/path/to/Qwen3-1.7B-Q4_K_M.gguf`, and export the same
+`/mnt/d/reseachMind/.../models/qwen2.5-3b-instruct.gguf`, and export the same
 `RESEARCHMIND_*` settings in Bash.
 
 Shared service settings can be overridden with environment variables. Paths
@@ -238,6 +240,25 @@ independently review them before reporting evaluation results.
 
 Run the API with `uvicorn researchmind.api.main:app --reload`; run the
 Streamlit frontend with `streamlit run researchmind/ui/streamlit_app.py`.
+
+On Windows, the helper scripts start the same components and keep the backend
+running after the terminal closes:
+
+```powershell
+.\scripts\start-backend.ps1            # detached uvicorn + /health check
+.\scripts\start-frontend.ps1           # streamlit in the foreground
+.\scripts\start-backend.ps1 -Restart   # replace an existing backend
+.\scripts\stop-backend.ps1             # stop the whole uvicorn process tree
+```
+
+Do not use `--reload` for long-running local model sessions: it leaves an
+orphaned child holding port 8000 after Ctrl+C, which later starts fail with
+`WinError 10048`.
+
+Only one query can run at a time because the local model is single-instance.
+A multi-agent query makes two generation passes (synthesis, then verification),
+so on CPU-only hardware expect roughly 2-4 minutes per question; the API waits
+up to 30 seconds for a running query before returning HTTP 503.
 
 ## Design Goals
 

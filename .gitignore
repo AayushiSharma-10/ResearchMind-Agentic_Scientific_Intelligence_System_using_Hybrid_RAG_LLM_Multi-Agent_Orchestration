@@ -9,3 +9,4 @@ data/raw/pdf/
 data/indexes/
 data/uploads/
 models/*.gguf
+logs/

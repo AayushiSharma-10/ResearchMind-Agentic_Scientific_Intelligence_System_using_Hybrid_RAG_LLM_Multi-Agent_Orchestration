@@ -116,6 +116,49 @@ def test_health_reports_ready_state_and_index_counts(api_runtime) -> None:
     assert response.json()["indexes"] == {"bm25": 0, "faiss": 0, "uploads": 0}
 
 
+def test_openai_models_endpoint_lists_local_model(api_runtime) -> None:
+    client, _, _, _ = api_runtime
+
+    response = client.get("/v1/models")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["object"] == "list"
+    assert payload["data"][0]["object"] == "model"
+    assert isinstance(payload["data"][0]["id"], str) and payload["data"][0]["id"]
+
+
+def test_openai_chat_completions_uses_shared_model(api_runtime, monkeypatch) -> None:
+    client, _, _, _ = api_runtime
+
+    class FakeLLM:
+        def generate(self, messages, *, max_tokens=None, temperature=None):
+            assert messages == [{"role": "user", "content": "Hi"}]
+            return "Hello [1]."
+
+    monkeypatch.setattr("researchmind.api.main._shared_llm", lambda: FakeLLM())
+
+    response = client.post(
+        "/v1/chat/completions",
+        json={"model": "local", "messages": [{"role": "user", "content": "Hi"}]},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["object"] == "chat.completion"
+    assert payload["choices"][0]["message"]["content"] == "Hello [1]."
+    assert payload["usage"]["total_tokens"] > 0
+
+
+def test_openai_chat_completions_rejects_bad_messages(api_runtime) -> None:
+    client, _, _, _ = api_runtime
+
+    response = client.post("/v1/chat/completions", json={"messages": []})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_messages"
+
+
 def test_default_startup_degrades_gracefully_without_models_or_graph() -> None:
     with TestClient(create_app()) as client:
         health = client.get("/health")
@@ -246,7 +289,8 @@ def test_status_unknown_job_returns_404(api_runtime) -> None:
     assert response.status_code == 404
 
 
-def test_concurrent_query_returns_busy_response(tmp_path: Path) -> None:
+def test_concurrent_query_returns_busy_response(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("RESEARCHMIND_QUERY_LOCK_WAIT_SECONDS", "0")
     pipeline = BlockingPipeline()
     services = ApiServices(
         pipeline=pipeline,
@@ -254,16 +298,32 @@ def test_concurrent_query_returns_busy_response(tmp_path: Path) -> None:
         initialize_runtime=False,
         upload_dir=tmp_path / "uploads",
     )
-    with TestClient(create_app(services)) as client:
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            first_request = executor.submit(
-                client.post, "/query", json={"question": "first"}
-            )
-            assert pipeline.started.wait(timeout=2)
-            busy_response = client.post("/query", json={"question": "second"})
-            pipeline.release.set()
-            first_response = first_request.result(timeout=5)
+    with TestClient(create_app(services)) as client, ThreadPoolExecutor(max_workers=1) as executor:
+        first_request = executor.submit(client.post, "/query", json={"question": "first"})
+        assert pipeline.started.wait(timeout=2)
+        busy_response = client.post("/query", json={"question": "second"})
+        pipeline.release.set()
+        first_response = first_request.result(timeout=5)
 
     assert busy_response.status_code == 503
-    assert busy_response.json()["detail"] == "Query service is busy; retry shortly."
+    assert "Another query is still running" in busy_response.json()["detail"]
     assert first_response.status_code == 200
+
+
+def test_concurrent_query_waits_for_running_query(tmp_path: Path) -> None:
+    pipeline = BlockingPipeline()
+    services = ApiServices(
+        pipeline=pipeline,
+        models_loaded=True,
+        initialize_runtime=False,
+        upload_dir=tmp_path / "uploads",
+    )
+    with TestClient(create_app(services)) as client, ThreadPoolExecutor(max_workers=1) as executor:
+        first_request = executor.submit(client.post, "/query", json={"question": "first"})
+        assert pipeline.started.wait(timeout=2)
+        pipeline.release.set()
+        second_response = client.post("/query", json={"question": "second"})
+        first_response = first_request.result(timeout=5)
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200

@@ -61,9 +61,7 @@ class VerifierAgent:
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError("state is missing a non-empty answer")
         passages = state.get("passages", [])
-        if not isinstance(passages, Sequence) or isinstance(
-            passages, (str, bytes, bytearray)
-        ):
+        if not isinstance(passages, Sequence) or isinstance(passages, (str, bytes, bytearray)):
             raise TypeError("state passages must be a sequence")
 
         started = time.perf_counter()
@@ -88,11 +86,13 @@ class VerifierAgent:
         response = self._llm.generate(messages, temperature=0.0)
         if not isinstance(response, str):
             raise TypeError("verifier model must return a string")
-        payload = self._parse_response(response)
+        try:
+            payload = self._parse_response(response)
+        except ValueError as exc:
+            LOGGER.warning("Verifier model returned unusable JSON: %s", exc)
+            payload = {}
         known_ids = self._known_citation_ids(passages)
-        verified, missing_queries = self._validate_results(
-            claims, payload, known_ids
-        )
+        verified, missing_queries = self._validate_results(claims, payload, known_ids)
         return self._result(verified, missing_queries, started)
 
     @staticmethod
@@ -183,39 +183,59 @@ class VerifierAgent:
         payload: Mapping[str, Any],
         known_ids: set[str],
     ) -> tuple[list[dict[str, Any]], list[str]]:
+        # Small local models often return fewer (or malformed) results than
+        # there are claims.  Be conservative: mark anything unusable as
+        # insufficient instead of failing the whole query.
         raw_results = payload.get("results")
-        if not isinstance(raw_results, list) or len(raw_results) != len(claims):
-            raise ValueError("verifier response must contain one result per claim")
+        if not isinstance(raw_results, list):
+            raw_results = []
 
         expected_ids = {f"C{index}" for index in range(1, len(claims) + 1)}
         by_id: dict[str, Mapping[str, Any]] = {}
         for result in raw_results:
             if not isinstance(result, Mapping):
-                raise TypeError("verifier result entries must be objects")
+                continue
             claim_id = result.get("claim_id")
-            if not isinstance(claim_id, str) or claim_id not in expected_ids:
-                raise ValueError("verifier returned an unknown claim_id")
-            if claim_id in by_id:
-                raise ValueError("verifier returned a duplicate claim_id")
+            if not isinstance(claim_id, str) or claim_id not in expected_ids or claim_id in by_id:
+                continue
             by_id[claim_id] = result
-        if set(by_id) != expected_ids:
-            raise ValueError("verifier response is missing a claim result")
+        if len(by_id) != len(claims):
+            LOGGER.warning(
+                "Verifier returned %d usable result(s) for %d claim(s); "
+                "unmatched claims will be marked insufficient",
+                len(by_id),
+                len(claims),
+            )
 
         verified: list[dict[str, Any]] = []
         missing_queries: list[str] = []
         for index, claim in enumerate(claims, start=1):
-            result = by_id[f"C{index}"]
+            claim_id = f"C{index}"
+            result = by_id.get(claim_id)
+            if result is None:
+                verified.append(
+                    {
+                        "claim": claim,
+                        "status": "insufficient",
+                        "evidence_ids": [],
+                        "reason": "Verifier did not return a result for this claim.",
+                    }
+                )
+                query = " ".join(claim.split())
+                if query not in missing_queries:
+                    missing_queries.append(query)
+                continue
             status = result.get("status")
             if status not in _ALLOWED_STATUSES:
-                raise ValueError(f"verifier returned an invalid status for C{index}")
+                status = "insufficient"
             reason = result.get("reason")
             if not isinstance(reason, str) or not reason.strip():
-                raise ValueError(f"verifier returned no reason for C{index}")
+                reason = "Verifier did not return a usable reason."
             raw_evidence_ids = result.get("evidence_ids")
             if not isinstance(raw_evidence_ids, list) or not all(
                 isinstance(item, str) for item in raw_evidence_ids
             ):
-                raise ValueError(f"verifier returned invalid evidence_ids for C{index}")
+                raw_evidence_ids = []
 
             evidence_ids = sorted({item.strip() for item in raw_evidence_ids})
             unknown_ids = set(evidence_ids) - known_ids

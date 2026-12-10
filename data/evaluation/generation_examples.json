@@ -1,0 +1,92 @@
+[
+  {
+    "id": "single-paper-qa",
+    "question": "What method does the paper use for medical image classification?",
+    "reference_answer": "The paper uses a transformer-based architecture for medical image classification.",
+    "answer": "The paper uses a transformer-based architecture for medical image classification [1].",
+    "reference_citations": ["[1]"],
+    "available_citations": ["[1]", "[2]"],
+    "evidence_passages": [
+      "We use a transformer-based architecture for medical image classification."
+    ],
+    "insufficient_evidence": false
+  },
+  {
+    "id": "multi-paper-comparative",
+    "question": "How do the two papers differ in their approaches?",
+    "reference_answer": "Paper A uses a transformer, while Paper B uses a convolutional network.",
+    "answer": "Paper A uses a transformer [1], while Paper B uses a convolutional network [2].",
+    "reference_citations": ["[1]", "[2]"],
+    "available_citations": ["[1]", "[2]"],
+    "evidence_passages": [
+      "Paper A applies a transformer encoder.",
+      "Paper B applies a convolutional network."
+    ],
+    "insufficient_evidence": false
+  },
+  {
+    "id": "methodology",
+    "question": "How was the evaluation performed?",
+    "reference_answer": "The authors evaluated on a held-out test set using accuracy.",
+    "answer": "The authors evaluated on a held-out test set using accuracy [1].",
+    "reference_citations": ["[1]"],
+    "available_citations": ["[1]"],
+    "evidence_passages": [
+      "We evaluated on a held-out test set and report accuracy."
+    ],
+    "insufficient_evidence": false
+  },
+  {
+    "id": "dataset",
+    "question": "Which dataset was used?",
+    "reference_answer": "The ImageNet dataset was used for training.",
+    "answer": "The ImageNet dataset was used for training [1].",
+    "reference_citations": ["[1]"],
+    "available_citations": ["[1]"],
+    "evidence_passages": ["We trained on the ImageNet dataset."],
+    "insufficient_evidence": false
+  },
+  {
+    "id": "numerical-result",
+    "question": "What accuracy was reported?",
+    "reference_answer": "The study reported 94.2% accuracy.",
+    "answer": "The study reported 94.2% accuracy [1].",
+    "reference_citations": ["[1]"],
+    "available_citations": ["[1]"],
+    "evidence_passages": ["Our method reached 94.2% accuracy on the test set."],
+    "insufficient_evidence": false
+  },
+  {
+    "id": "insufficient-evidence",
+    "question": "What is the exact learning rate schedule?",
+    "reference_answer": "No retrieved evidence passages were available to support an answer.",
+    "answer": "No retrieved evidence passages were available to support an answer.",
+    "reference_citations": [],
+    "available_citations": [],
+    "evidence_passages": [],
+    "insufficient_evidence": true
+  },
+  {
+    "id": "conflicting-findings",
+    "question": "Do the papers agree about the effect of pretraining?",
+    "reference_answer": "Paper A reports a benefit from pretraining, while Paper B reports no clear benefit.",
+    "answer": "Paper A reports a benefit from pretraining [1], while Paper B reports no clear benefit [2].",
+    "reference_citations": ["[1]", "[2]"],
+    "available_citations": ["[1]", "[2]"],
+    "evidence_passages": [
+      "Pretraining improved performance in our experiments.",
+      "Pretraining showed no clear benefit in our setting."
+    ],
+    "insufficient_evidence": false
+  },
+  {
+    "id": "citation-error",
+    "question": "What architecture was proposed?",
+    "reference_answer": "A residual network was proposed.",
+    "answer": "A residual network was proposed [9].",
+    "reference_citations": ["[1]"],
+    "available_citations": ["[1]"],
+    "evidence_passages": ["We propose a residual network."],
+    "insufficient_evidence": false
+  }
+]
